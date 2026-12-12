@@ -8,7 +8,7 @@ Rob does not want an ESP-IDF tree on the Mac. Every build runs on the
 ```sh
 cd ~/walocal/doorbell3 \
   && tar czf - --no-xattrs --exclude=./build --exclude=./managed_components \
-       --exclude=./sdkconfig --exclude='._*' . \
+       --exclude=./sdkconfig --exclude=./dependencies.lock --exclude='._*' . \
   | ssh esp@esp-builder 'mkdir -p /home/esp/walocal/doorbell3 \
       && tar xzf - -C /home/esp/walocal/doorbell3'
 
@@ -22,22 +22,16 @@ There is no rsync on the Mac; tar over ssh is the copy. `/home/esp/esp-idf-6.0.1
 holds the `v6.0.1` tag the running firmware was built with; `/home/esp/esp-idf`
 is 6.1 master and only for a deliberate test.
 
-Building with the **old lock is the trap**: `dependencies.lock` is ignored by
-git, so the Mac's copy decides which mianesp commit is compiled, and it was
-months stale. Delete it (and `managed_components/`) whenever the shared
-components matter — a component that includes a header by the wrong case builds
-on APFS and fails on the container, which is the point of building there.
-
-The second trap is the container's own component cache. If
-`~/.cache/Espressif/ComponentManager/b_git_*` was populated when `main` pointed
-somewhere else, the manager writes the **new** SHA into `dependencies.lock` and
-unpacks the **old** component, so the build compiles a tree that does not exist
-in the repo (that is how `wifimanager/src/WifiManager.cpp` came back four
-months old, with the `wifimanager.h` include that has not been there since
-eeef593). Delete the cache when a resolved component looks wrong:
+`dependencies.lock` is the trap, not the component cache. It is gitignored but
+sits in the working tree, so the tar copy above carries it to the container,
+where it pins every mianesp component to whatever commit it recorded — November,
+in the version of this file that bit us. The build then fails on a component
+that only ever compiled on APFS (`wifimanager` including `wifimanager.h`, fixed
+in eeef593), which looks like a container problem and is not one. Exclude it
+from the copy, or delete it, and let the next build resolve:
 
 ```sh
-rm -rf ~/.cache/Espressif/ComponentManager/b_git_*   # on esp-builder
+rm -f dependencies.lock managed_components -r
 ```
 
 ## The device in the hall
