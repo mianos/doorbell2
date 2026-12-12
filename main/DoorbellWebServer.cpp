@@ -98,6 +98,10 @@ void DoorbellWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) 
     // The I2S ring covers ~160 ms, so episodes shorter than that were silent.
     json.AddItem("audio_underruns",  static_cast<int>(player_.underruns()));
     json.AddItem("audio_starved_ms", static_cast<int>(player_.starvedMs()));
+    // Clips abandoned because the previous fetch had not finished, and I2S
+    // writes that failed or timed out: both are audible faults on their own.
+    json.AddItem("audio_dropped",      static_cast<int>(player_.droppedClips()));
+    json.AddItem("audio_write_errors", static_cast<int>(player_.writeErrors()));
 }
 
 // POST /firmware — raw .bin body. Streams into the inactive OTA slot, sets it as

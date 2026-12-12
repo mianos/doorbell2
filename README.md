@@ -84,7 +84,7 @@ alone, so a bench device with no Wi-Fi won't reboot-loop.
 
 | Method/Path | Body | Effect |
 |---|---|---|
-| `GET /healthz` | — | uptime, time, running `version`, `partition`, `heap_free`, `audio_underruns`, `audio_starved_ms` |
+| `GET /healthz` | — | uptime, time, running `version`, `partition`, `heap_free`, `audio_underruns`, `audio_starved_ms`, `audio_dropped`, `audio_write_errors` |
 | `POST /firmware` | raw `.bin` | OTA: write inactive slot, set boot, reboot |
 | `GET /firmware` | — | running `version`, `idf_ver`, build `date`/`time`, `partition` |
 | `GET /config` | — | current settings as JSON |
@@ -96,7 +96,10 @@ alone, so a bench device with no Wi-Fi won't reboot-loop.
 `audio_underruns` counts episodes where the MP3 decoder ran out of buffered
 audio mid-clip and `audio_starved_ms` is how long they lasted in total. The I2S
 ring holds ~160 ms, so a small count with almost no milliseconds is inaudible;
-both climbing is a real stutter.
+both climbing is a real stutter. `audio_dropped` counts chimes dropped because
+the previous clip's fetch was still stuck (a dead resolver, a server that never
+answered) and `audio_write_errors` counts I2S writes that failed or timed out —
+either one moving means a chime was lost, not merely late.
 
 `volume` changes via `POST /config` apply immediately; `sensor_name`, `mqtt_*`
 and `tz` take effect on the next reboot (they re-derive topics + hostname).
