@@ -28,11 +28,16 @@ Radar UART is `UART_NUM_1` @ 256000 8N1. Pins are defaults in
 
 ## Build / flash
 
+There is no ESP-IDF on the Mac. Every build runs on the `esp-builder` container
+(`ssh esp@esp-builder`; see [AGENTS.md](AGENTS.md)): copy the tree over and build
+there.
+
 ```sh
-. $IDF_PATH/export.sh        # ESP-IDF v6.0.x
+export IDF_PATH=/home/esp/esp-idf-6.0      # release/6.0, v6.0.3
+. $IDF_PATH/export.sh >/dev/null 2>&1
+cd /home/esp/walocal/doorbell3
 idf.py set-target esp32c3
 idf.py build
-idf.py -p /dev/tty.usbmodemXXXX flash monitor
 ```
 
 First build fetches managed components: the shared
@@ -40,6 +45,11 @@ First build fetches managed components: the shared
 `main/idf_component.yml`) plus `chmorgan/esp-libhelix-mp3` (Helix fixed-point
 MP3 decoder), `espressif/mqtt`, `espressif/cjson`,
 `espressif/network_provisioning`.
+
+Those dependencies float on mianesp's `main`, so `dependencies.lock` decides
+which commit actually gets compiled. It is ignored by git: a stale copy silently
+builds an old component set (and one of those, `wifimanager` before eeef593,
+does not even compile on Linux), so delete it and let the next build resolve.
 
 `build.sh` is a convenience wrapper that sources IDF and builds.
 
@@ -88,9 +98,25 @@ and `tz` take effect on the next reboot (they re-derive topics + hostname).
 
 ## Wi-Fi provisioning
 
-Provisioning uses the `wifimanager` component (**ESP-Touch v2 / SmartConfig**),
-not the SoftAP flow of the old app — use the Espressif EspTouch app on first boot.
-`POST /reset` (or `cmnd/<name>/reprovision`) clears credentials and reboots.
+The `wifimanager` component brings up an **open setup access point** named after
+the device — `<sensor_name>-setup`, so `doorbell2-setup` on the one in the hall —
+with a small page on it. A DNS responder answers every name with the access
+point's own address, so a phone decides the network needs a sign-in and opens the
+page by itself; pick the network from the scan or type its name, enter the
+password, and the device drops the access point, joins, and starts its control
+server.
+
+The portal owns port 80 while it is up, so the control server (and OTA) is
+unavailable until the station has an address — the portal *is* the interface
+then. It is also what comes back when the stored network refuses about twenty
+joins in a row (roughly a minute of a router that is off or has a new password),
+so recovering a device does not need a cable.
+
+Clearing the credentials puts it back on the access point:
+`POST /reset`, `POST /config/reset` with `{"wifi":true}`, or
+`cmnd/<name>/reprovision`.
+
+ESP-Touch is off in this build: one radio, so the portal is the only mechanism.
 
 ## MQTT interface
 

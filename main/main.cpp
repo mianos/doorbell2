@@ -48,6 +48,28 @@ struct App {
     WiFiManager* wifi;
 };
 
+// Set once in app_main. The setup portal listens on port 80, the same port as
+// the control server, so one has to be out of the way before the other can bind.
+DoorbellWebServer* g_web = nullptr;
+
+// Called by WiFiManager from the task that opens or closes the portal, never
+// from the Wi-Fi event handler, so stopping and starting the server here cannot
+// deadlock (httpd_stop waits for the server task).
+void onPortalState(bool open, void*) {
+    if (g_web == nullptr) return;
+    if (open) {
+        ESP_LOGW(TAG, "setup portal open: releasing port 80");
+        g_web->stop();
+        return;
+    }
+    const esp_err_t err = g_web->start();
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "setup portal closed: control server on port 80");
+    } else {
+        ESP_LOGE(TAG, "control server did not come back: %s", esp_err_to_name(err));
+    }
+}
+
 std::string uptimeString() {
     uint32_t seconds = (uint32_t)(esp_timer_get_time() / 1000000ULL);
     uint32_t days = seconds / 86400; seconds %= 86400;
@@ -252,9 +274,13 @@ extern "C" void app_main(void) {
     // semaphore retains the token if IP arrives before the verify task waits.
     s_got_ip = xSemaphoreCreateBinary();
 
-    // Wi-Fi: provisions (ESP-Touch v2) on first boot, else reconnects. The
-    // onGotIp handler feeds OTA rollback verification.
-    static WiFiManager wifi(nvs, onGotIp, nullptr);
+    // Wi-Fi: an open setup access point on first boot, else reconnect. The
+    // portal's name is the device's own, so a phone never has to guess which
+    // "wifi-setup" it is looking at. The onGotIp handler feeds OTA rollback
+    // verification.
+    static std::string apSsid = settings.sensorName + "-setup";
+    static WiFiManager wifi(nvs, onGotIp, nullptr, /*clear_settings=*/false,
+                            /*ap_portal=*/true, apSsid.c_str());
     std::string host = settings.sensorName;
     wifi.configSetHostName(host);
 
@@ -298,10 +324,19 @@ extern "C" void app_main(void) {
     mqtt.start();
 
     // Web server: base /healthz, /reset, /set_hostname plus OTA (/firmware),
-    // /config, /config/reset and /say.
+    // /config, /config/reset and /say. Unprovisioned, the portal holds port 80
+    // and this waits for the hook above to hand it back.
     static WifiWebContext webctx(&wifi);
     static DoorbellWebServer web(&webctx, settings, player);
-    web.start();
+    g_web = &web;
+    WiFiManager::setPortalHook(onPortalState, nullptr);
+    if (!WiFiManager::portalActive()) {
+        const esp_err_t webErr = web.start();
+        if (webErr != ESP_OK) ESP_LOGE(TAG, "web server: %s", esp_err_to_name(webErr));
+    } else {
+        ESP_LOGW(TAG, "setup portal \"%s\" is up: control server starts when it closes",
+                 WiFiManager::portalSsid());
+    }
 
     // OTA: verify a freshly-OTA'd image only once it's back online; roll back if
     // it can't connect (see otaVerifyTask). No-op on a normal/wired boot.

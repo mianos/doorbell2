@@ -193,7 +193,7 @@ esp_err_t DoorbellWebServer::config_post_handler(httpd_req_t* req) {
 
 // POST /config/reset — restore every setting to its default and persist.
 // Optional body {"wifi": true} also clears Wi-Fi credentials, which reboots the
-// device into provisioning (ESP-Touch v2).
+// device into its setup access point.
 esp_err_t DoorbellWebServer::config_reset_post_handler(httpd_req_t* req) {
     DoorbellWebServer* self = static_cast<DoorbellWebServer*>(req->user_ctx);
 
@@ -220,8 +220,9 @@ esp_err_t DoorbellWebServer::config_reset_post_handler(httpd_req_t* req) {
     esp_err_t r = send_json(req, resp);
 
     if (wipe_wifi) {
-        // WiFiManager::clear() blanks the saved STA credentials and restarts;
-        // the device comes back up unprovisioned for ESP-Touch v2.
+        // WiFiManager::clear() blanks the saved STA credentials (and the
+        // driver's own copy) and restarts; the device comes back up on the
+        // "<name>-setup" access point.
         if (self->webContext && static_cast<WifiWebContext*>(self->webContext)->wifiManager) {
             ESP_LOGW(TAG, "clearing wifi credentials and rebooting");
             vTaskDelay(pdMS_TO_TICKS(500));
