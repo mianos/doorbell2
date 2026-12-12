@@ -28,6 +28,18 @@ months stale. Delete it (and `managed_components/`) whenever the shared
 components matter — a component that includes a header by the wrong case builds
 on APFS and fails on the container, which is the point of building there.
 
+The second trap is the container's own component cache. If
+`~/.cache/Espressif/ComponentManager/b_git_*` was populated when `main` pointed
+somewhere else, the manager writes the **new** SHA into `dependencies.lock` and
+unpacks the **old** component, so the build compiles a tree that does not exist
+in the repo (that is how `wifimanager/src/WifiManager.cpp` came back four
+months old, with the `wifimanager.h` include that has not been there since
+eeef593). Delete the cache when a resolved component looks wrong:
+
+```sh
+rm -rf ~/.cache/Espressif/ComponentManager/b_git_*   # on esp-builder
+```
+
 ## The device in the hall
 
 `doorbell2` at 131.84.1.43 is this firmware (it keeps the old name in NVS:
