@@ -93,6 +93,11 @@ void DoorbellWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) 
     json.AddItem("version",   std::string(desc->version));
     json.AddItem("partition", std::string(running->label));
     json.AddItem("heap_free", static_cast<int>(esp_get_free_heap_size()));
+    // Audio has no other way to say it stuttered: an underrun is one episode of
+    // the decoder running out mid-clip, the milliseconds are how long it lasted.
+    // The I2S ring covers ~160 ms, so episodes shorter than that were silent.
+    json.AddItem("audio_underruns",  static_cast<int>(player_.underruns()));
+    json.AddItem("audio_starved_ms", static_cast<int>(player_.starvedMs()));
 }
 
 // POST /firmware — raw .bin body. Streams into the inactive OTA slot, sets it as
