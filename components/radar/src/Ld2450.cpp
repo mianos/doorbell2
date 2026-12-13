@@ -1,5 +1,7 @@
 #include "Ld2450.h"
 
+#include "esp_timer.h"
+
 Ld2450::Ld2450(EventProc* ep, Settings* settings,
                uart_port_t port, gpio_num_t rx, gpio_num_t tx, int baud)
     : RadarSensor(ep, settings), port_(port) {
@@ -25,11 +27,18 @@ std::vector<std::unique_ptr<Value>> Ld2450::get_decoded_radar_data() {
     // returning as soon as a complete frame is decoded.
     while (uart_read_bytes(port_, &byteValue, 1, 0) == 1) {
         if (decoder_.feed(byteValue, targets)) {
+            lastFrameUs_ = (uint32_t)(esp_timer_get_time() & 0xFFFFFFFF);
             for (const auto& t : targets) {
-                valuesList.push_back(std::make_unique<Range>(t.x, t.y, t.speed, t.reference));
+                valuesList.push_back(std::make_unique<Range>(t.x, t.y, t.speedKmh, t.reference));
             }
             return valuesList;
         }
     }
     return valuesList;
+}
+
+uint32_t Ld2450::msSinceFrame() const {
+    if (lastFrameUs_ == 0) return 0;
+    const uint32_t nowUs = (uint32_t)(esp_timer_get_time() & 0xFFFFFFFF);
+    return (nowUs - lastFrameUs_) / 1000;
 }

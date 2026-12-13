@@ -31,6 +31,11 @@ dependencies:
     git: git@github.com:mianos/mianesp.git
     path: components/audioplayer
     version: main
+  # The LD2450 frame decoder, shared with mqttradar.
+  ld2450:
+    git: git@github.com:mianos/mianesp.git
+    path: components/ld2450
+    version: main
 
   # main.cpp configures esp_mqtt_client directly (not just via mqttwrapper).
   espressif/mqtt: "*"

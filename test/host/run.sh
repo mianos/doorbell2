@@ -5,13 +5,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="$(mktemp -d)"
 
-g++ -std=c++17 -Wall -Wextra \
-    -I"$ROOT/components/radar/include" \
-    "$HERE/test_ld2450.cpp" \
-    "$ROOT/components/radar/src/Ld2450Decoder.cpp" \
-    -o "$OUT/test_ld2450"
-
-"$OUT/test_ld2450"
+# The LD2450 decoder now lives in mianesp (components/ld2450) with its own
+# test, so this harness only covers what stays in this repo.
 
 g++ -std=c++17 -Wall -Wextra \
     -I"$ROOT/main" \

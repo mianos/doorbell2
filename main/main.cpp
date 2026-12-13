@@ -46,6 +46,7 @@ struct App {
     AudioPlayer* player;
     MqttClient*  mqtt;
     WiFiManager* wifi;
+    Ld2450*      radar = nullptr;   // set in app_main, for the link counters
 };
 
 // Set once in app_main. The setup portal listens on port 80, the same port as
@@ -259,6 +260,11 @@ void telemetryTask(void* arg) {
         d.AddItem("uptime", uptimeString());
         d.AddItem("heap_free", (int)esp_get_free_heap_size());
         d.AddItem("heap_min_free", (int)esp_get_minimum_free_heap_size());
+        if (app->radar != nullptr) {
+            d.AddItem("radar_frames",     (int)app->radar->frames());
+            d.AddItem("radar_bad_frames", (int)app->radar->badFrames());
+            d.AddItem("radar_age_ms",     (int)app->radar->msSinceFrame());
+        }
         app->mqtt->publish(base + "status", d.ToString());
     }
 }
@@ -346,6 +352,7 @@ extern "C" void app_main(void) {
     static MqttRadarPublisher publisher(mqtt, settings);
     static LocalEP lep(&publisher, &settings);
     static Ld2450 radar(&lep, &settings);
+    app.radar = &radar;
 
     xTaskCreate(radarTask, "radar", 4096, &radar, 4, nullptr);
     xTaskCreate(telemetryTask, "telemetry", 4096, &app, 4, nullptr);
