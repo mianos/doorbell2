@@ -29,7 +29,7 @@ std::vector<std::unique_ptr<Value>> Ld2450::get_decoded_radar_data() {
         if (decoder_.feed(byteValue, targets)) {
             lastFrameUs_ = (uint32_t)(esp_timer_get_time() & 0xFFFFFFFF);
             for (const auto& t : targets) {
-                valuesList.push_back(std::make_unique<Range>(t.x, t.y, t.speedKmh, t.reference));
+                valuesList.push_back(std::make_unique<Range>(t.x, t.y, t.speed, t.reference));
             }
             return valuesList;
         }
