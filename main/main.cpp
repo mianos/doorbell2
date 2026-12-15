@@ -265,6 +265,10 @@ void telemetryTask(void* arg) {
             d.AddItem("radar_bad_frames", (int)app->radar->badFrames());
             d.AddItem("radar_age_ms",     (int)app->radar->msSinceFrame());
         }
+        // What the last clip actually delivered, so a report of "the start is
+        // missing" can be checked against the number instead of a memory.
+        d.AddItem("audio_last_ms",      (int)app->player->lastClipMs());
+        d.AddItem("audio_first_ms",     (int)app->player->firstFrameMs());
         app->mqtt->publish(base + "status", d.ToString());
     }
 }
