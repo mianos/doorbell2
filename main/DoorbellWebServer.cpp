@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 
 #include "AudioPlayer.h"
+#include "BellStore.h"
 #include "Settings.h"
 #include "TtsRequest.h"
 #include "WifiManager.h"
@@ -47,10 +48,28 @@ esp_err_t send_json(httpd_req_t* req, const JsonWrapper& json) {
     return httpd_resp_sendstr(req, out.c_str());
 }
 
+bool queryValue(httpd_req_t* req, const char* key, std::string& out) {
+    char query[128];
+    char value[64];
+    if (httpd_req_get_url_query_str(req, query, sizeof query) != ESP_OK) return false;
+    if (httpd_query_key_value(query, key, value, sizeof value) != ESP_OK) return false;
+    out = value;
+    return true;
+}
+
+const char* methodName(httpd_method_t method) {
+    switch (method) {
+        case HTTP_POST:   return "POST";
+        case HTTP_DELETE: return "DELETE";
+        default:          return "GET";
+    }
+}
+
 }  // namespace
 
-DoorbellWebServer::DoorbellWebServer(WifiWebContext* ctx, Settings& settings, AudioPlayer& player)
-    : WifiWebServer(ctx), settings_(settings), player_(player) {}
+DoorbellWebServer::DoorbellWebServer(WifiWebContext* ctx, Settings& settings,
+                                     AudioPlayer& player, BellStore& bells)
+    : WifiWebServer(ctx), settings_(settings), player_(player), bells_(bells) {}
 
 esp_err_t DoorbellWebServer::start() {
     esp_err_t r = WebServer::start();
@@ -61,13 +80,17 @@ esp_err_t DoorbellWebServer::start() {
         httpd_method_t method;
         esp_err_t (*handler)(httpd_req_t*);
     };
-    const std::array<Route, 6> routes = {{
+    const std::array<Route, 10> routes = {{
         {"/firmware",     HTTP_POST, firmware_post_handler},
         {"/firmware",     HTTP_GET,  firmware_get_handler},
         {"/config",       HTTP_GET,  config_get_handler},
         {"/config",       HTTP_POST, config_post_handler},
         {"/config/reset", HTTP_POST, config_reset_post_handler},
         {"/say",          HTTP_POST, say_post_handler},
+        {"/bells",        HTTP_GET,  bells_get_handler},
+        {"/bell",         HTTP_POST, bell_post_handler},
+        {"/bell",         HTTP_GET,  bell_get_handler},
+        {"/bell",         HTTP_DELETE, bell_delete_handler},
     }};
 
     for (const Route& route : routes) {
@@ -80,11 +103,95 @@ esp_err_t DoorbellWebServer::start() {
         esp_err_t err = httpd_register_uri_handler(server, &uri);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "register %s %s: %s",
-                route.method == HTTP_POST ? "POST" : "GET", route.uri, esp_err_to_name(err));
+                methodName(route.method), route.uri, esp_err_to_name(err));
             return err;
         }
     }
     return ESP_OK;
+}
+
+esp_err_t DoorbellWebServer::bells_get_handler(httpd_req_t* req) {
+    DoorbellWebServer* self = static_cast<DoorbellWebServer*>(req->user_ctx);
+    const auto items = self->bells_.list();
+    std::string out = "{\"slots\":" + std::to_string(BellStore::kSlots) +
+                      ",\"slot_bytes\":" + std::to_string(BellStore::kMaxAudio) +
+                      ",\"bells\":[";
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i) out += ",";
+        out += "{\"name\":\"" + std::string(items[i].name) +
+               "\",\"size\":" + std::to_string(items[i].size) +
+               ",\"crc\":" + std::to_string(items[i].crc) + "}";
+    }
+    out += "]}";
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, out.c_str());
+}
+
+// POST /bell?name=ding — raw MP3 body. Stores it in the `bells` partition and
+// returns the slot metadata; replacing an existing name reuses its slot.
+esp_err_t DoorbellWebServer::bell_post_handler(httpd_req_t* req) {
+    DoorbellWebServer* self = static_cast<DoorbellWebServer*>(req->user_ctx);
+    std::string name;
+    if (!queryValue(req, "name", name)) return sendJsonError(req, 400, "name required");
+    if (req->content_len <= 0) return sendJsonError(req, 400, "empty body");
+    if (static_cast<uint32_t>(req->content_len) > BellStore::kMaxAudio) {
+        return sendJsonError(req, 413, "bell larger than 60 KiB");
+    }
+
+    auto readBody = [req](uint8_t* buf, uint32_t max) -> int {
+        for (;;) {
+            const int n = httpd_req_recv(req, reinterpret_cast<char*>(buf), max);
+            if (n == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            return n;
+        }
+    };
+    BellStore::Header info;
+    std::string err;
+    if (!self->bells_.store(name, static_cast<uint32_t>(req->content_len), readBody, info, err)) {
+        const int code = (err == "bell storage full") ? 507 : 400;
+        return sendJsonError(req, code, err);
+    }
+    JsonWrapper resp;
+    resp.AddItem("status", std::string("stored"));
+    resp.AddItem("name",   std::string(info.name));
+    resp.AddItem("size",   static_cast<int>(info.size));
+    resp.AddItem("crc",    static_cast<int>(info.crc));
+    return send_json(req, resp);
+}
+
+// GET /bell?name=ding — streams the stored MP3 back for checking.
+esp_err_t DoorbellWebServer::bell_get_handler(httpd_req_t* req) {
+    DoorbellWebServer* self = static_cast<DoorbellWebServer*>(req->user_ctx);
+    std::string name;
+    if (!queryValue(req, "name", name)) return sendJsonError(req, 400, "name required");
+    BellStore::Header info;
+    if (!self->bells_.find(name, info)) return sendJsonError(req, 404, "no such bell");
+    httpd_resp_set_type(req, "audio/mpeg");
+    char buf[1024];
+    uint32_t off = 0;
+    while (off < info.size) {
+        const int n = self->bells_.read(name.c_str(), off, reinterpret_cast<uint8_t*>(buf),
+                                        sizeof buf);
+        if (n <= 0) return ESP_FAIL;
+        if (httpd_resp_send_chunk(req, buf, n) != ESP_OK) return ESP_FAIL;
+        off += static_cast<uint32_t>(n);
+    }
+    return httpd_resp_send_chunk(req, nullptr, 0);
+}
+
+esp_err_t DoorbellWebServer::bell_delete_handler(httpd_req_t* req) {
+    DoorbellWebServer* self = static_cast<DoorbellWebServer*>(req->user_ctx);
+    std::string name;
+    if (!queryValue(req, "name", name)) return sendJsonError(req, 400, "name required");
+    std::string err;
+    if (!self->bells_.remove(name, err)) {
+        const int code = (err == "no such bell") ? 404 : 500;
+        return sendJsonError(req, code, err);
+    }
+    JsonWrapper resp;
+    resp.AddItem("status", std::string("removed"));
+    resp.AddItem("name",   name);
+    return send_json(req, resp);
 }
 
 void DoorbellWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) {
@@ -102,6 +209,7 @@ void DoorbellWebServer::populate_healthz_fields(WebContext*, JsonWrapper& json) 
     // writes that failed or timed out: both are audible faults on their own.
     json.AddItem("audio_dropped",      static_cast<int>(player_.droppedClips()));
     json.AddItem("audio_write_errors", static_cast<int>(player_.writeErrors()));
+    json.AddItem("bells", static_cast<int>(bells_.list().size()));
 }
 
 // POST /firmware — raw .bin body. Streams into the inactive OTA slot, sets it as

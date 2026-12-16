@@ -28,6 +28,7 @@
 #include "WifiManager.h"
 #include "Settings.h"
 #include "AudioPlayer.h"
+#include "BellStore.h"
 #include "MqttClient.h"
 #include "WifiWebServer.h"
 #include "DoorbellWebServer.h"
@@ -146,13 +147,18 @@ esp_err_t handleSay(MqttClient*, const std::string&, const JsonWrapper& d, void*
 
 esp_err_t handlePlay(MqttClient*, const std::string&, const JsonWrapper& d, void* ctx) {
     auto* app = static_cast<App*>(ctx);
+    int volume = -1;
+    d.GetField("volume", volume);
+    std::string bell;
+    if (d.GetField("bell", bell) && !bell.empty()) {
+        app->player->enqueue("bell:" + bell, volume);
+        return ESP_OK;
+    }
     std::string url;
     if (d.GetField("url", url)) {
-        int volume = -1;
-        d.GetField("volume", volume);
         app->player->enqueue(url, volume);
     } else {
-        ESP_LOGW(TAG, "play command without url");
+        ESP_LOGW(TAG, "play command without url or bell");
     }
     return ESP_OK;
 }
@@ -305,8 +311,17 @@ extern "C" void app_main(void) {
     esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     esp_netif_sntp_init(&sntp_cfg);
 
-    // Audio player (its own task + queue).
-    static AudioPlayer player;
+    // Audio player (its own task + queue), with the flash chime store as its
+    // local source for "bell:<name>" URLs.
+    static BellStore bells;
+    bells.init();
+    AudioPlayerConfig acfg;
+    acfg.flash_read = [](void* ctx, const char* name, uint32_t offset, uint8_t* out,
+                         uint32_t maxLen) -> int {
+        return static_cast<BellStore*>(ctx)->read(name, offset, out, maxLen);
+    };
+    acfg.flash_ctx = &bells;
+    static AudioPlayer player(acfg);
     player.setDefaultVolume(settings.volume);
     player.start();
 
@@ -337,7 +352,7 @@ extern "C" void app_main(void) {
     // /config, /config/reset and /say. Unprovisioned, the portal holds port 80
     // and this waits for the hook above to hand it back.
     static WifiWebContext webctx(&wifi);
-    static DoorbellWebServer web(&webctx, settings, player);
+    static DoorbellWebServer web(&webctx, settings, player, bells);
     g_web = &web;
     WiFiManager::setPortalHook(onPortalState, nullptr);
     if (!WiFiManager::portalActive()) {

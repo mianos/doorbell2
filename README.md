@@ -53,13 +53,17 @@ does not even compile on Linux), so delete it and let the next build resolve.
 
 `build.sh` is a convenience wrapper that sources IDF and builds.
 
-The flash layout is **dual-OTA** ([partitions.csv](partitions.csv)): `nvs` keeps its
-standard offset/size so Wi-Fi creds and settings survive, `otadata` sits at
-`0xf000`, and two 1.875 MB app slots (`ota_0`/`ota_1`) hold the running and
-next image. Upgrading a device that was previously running the old single-`factory`
-layout requires a full wired flash once (`idf.py flash` writes all partitions);
-after that, updates go over the air. If you change `sdkconfig.defaults`, delete the
-generated `sdkconfig` (or `idf.py fullclean`) so the new defaults are re-applied.
+The flash layout is **dual-OTA plus chime storage**
+([partitions.csv](partitions.csv)): `nvs` keeps its standard offset/size so
+Wi-Fi creds and settings survive, `otadata` sits at `0xf000`, two 1.75 MB app
+slots (`ota_0`/`ota_1`) hold the running and next image, and the remaining
+384 KiB is the `bells` data partition. That partition holds six 64 KiB slots,
+each with a 4 KiB header and up to 60 KiB of MP3 (about 7.5 s at 64 kbps or
+3.8 s at 128 kbps). Upgrading a device from the old 1.875 MB-slot layout needs
+one wired flash of the partition table and app; after that firmware updates go
+over the air and leave the `bells` partition untouched. If you change
+`sdkconfig.defaults`, delete the generated `sdkconfig` (or `idf.py fullclean`)
+so the new defaults are re-applied.
 
 ## OTA updates
 
@@ -84,7 +88,11 @@ alone, so a bench device with no Wi-Fi won't reboot-loop.
 
 | Method/Path | Body | Effect |
 |---|---|---|
-| `GET /healthz` | — | uptime, time, running `version`, `partition`, `heap_free`, `audio_underruns`, `audio_starved_ms`, `audio_dropped`, `audio_write_errors` |
+| `GET /healthz` | — | uptime, time, running `version`, `partition`, `heap_free`, `audio_underruns`, `audio_starved_ms`, `audio_dropped`, `audio_write_errors`, `bells` |
+| `GET /bells` | — | list stored chimes: slot count, slot bytes, name, size and CRC |
+| `POST /bell?name=<name>` | raw MP3, 1–60 KiB | store or replace a chime in flash |
+| `GET /bell?name=<name>` | — | download a stored chime |
+| `DELETE /bell?name=<name>` | — | delete a stored chime |
 | `POST /firmware` | raw `.bin` | OTA: write inactive slot, set boot, reboot |
 | `GET /firmware` | — | running `version`, `idf_ver`, build `date`/`time`, `partition` |
 | `GET /config` | — | current settings as JSON |
@@ -100,6 +108,18 @@ both climbing is a real stutter. `audio_dropped` counts chimes dropped because
 the previous clip's fetch was still stuck (a dead resolver, a server that never
 answered) and `audio_write_errors` counts I2S writes that failed or timed out —
 either one moving means a chime was lost, not merely late.
+
+Chimes are managed over HTTP, so they can be changed without flashing the
+firmware:
+
+```sh
+curl -X POST --data-binary @ding.mp3 'http://doorbell2/bell?name=ding'
+curl http://doorbell2/bells
+curl -X DELETE 'http://doorbell2/bell?name=ding'
+```
+
+Play a stored one with `{"bell":"ding"}` to `cmnd/doorbell2/play`, or a URL as
+before. Names are 1–23 characters of letters, digits, `.`, `_` or `-`.
 
 `volume` changes via `POST /config` apply immediately; `sensor_name`, `mqtt_*`
 and `tz` take effect on the next reboot (they re-derive topics + hostname).
@@ -136,7 +156,7 @@ Commands in — `cmnd/<name>/<cmd>` (payload must be non-empty JSON):
 
 | Command | Payload | Effect |
 |---|---|---|
-| `play` | `{"url":"http://.../x.mp3","volume":80}` | Queue a chime (volume 0–100 optional) |
+| `play` | `{"url":"http://.../x.mp3","volume":80}` or `{"bell":"ding","volume":80}` | Queue a chime from HTTP or from the `bells` partition (volume 0–100 optional) |
 | `say` | `{"text":"hello","voice":"af_heart","volume":80}` | Speak via the FastKoko TTS server (`tts_url`); voice/volume optional. Also `POST /say` |
 | `settings` | any subset of the settings keys below | Update + persist settings |
 | `restart` | `{"x":1}` | `esp_restart()` |
