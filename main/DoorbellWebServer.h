@@ -19,7 +19,7 @@ class BellStore;
 //   POST /config/reset   restore settings to defaults (optional wifi wipe)
 //   POST /say            speak text via the configured FastKoko TTS server
 //   GET  /bells          list the stored chimes
-//   POST /bell?name=...  store a raw MP3 body (up to 60 KiB) in flash
+//   POST /bell?name=...  store a raw MP3 body (up to 68 KiB) in flash
 //   GET  /bell?name=...  download a stored chime
 //   DELETE /bell?name=... delete a stored chime
 // Handlers recover this instance from req->user_ctx.

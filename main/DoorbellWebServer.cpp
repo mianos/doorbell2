@@ -135,7 +135,7 @@ esp_err_t DoorbellWebServer::bell_post_handler(httpd_req_t* req) {
     if (!queryValue(req, "name", name)) return sendJsonError(req, 400, "name required");
     if (req->content_len <= 0) return sendJsonError(req, 400, "empty body");
     if (static_cast<uint32_t>(req->content_len) > BellStore::kMaxAudio) {
-        return sendJsonError(req, 413, "bell larger than 60 KiB");
+        return sendJsonError(req, 413, "bell larger than 68 KiB");
     }
 
     auto readBody = [req](uint8_t* buf, uint32_t max) -> int {

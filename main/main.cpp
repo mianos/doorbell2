@@ -145,21 +145,69 @@ esp_err_t handleSay(MqttClient*, const std::string&, const JsonWrapper& d, void*
     return ESP_OK;
 }
 
+// One item of a play queue: a flash bell, a network URL or a TTS sentence.
+bool queuePlayItem(App* app, const cJSON* item, int parentVolume) {
+    int volume = parentVolume;
+    const cJSON* v = cJSON_GetObjectItem(item, "volume");
+    if (cJSON_IsNumber(v)) volume = static_cast<int>(v->valuedouble);
+
+    const cJSON* bell = cJSON_GetObjectItem(item, "bell");
+    if (cJSON_IsString(bell) && bell->valuestring[0]) {
+        return app->player->enqueue(std::string("bell:") + bell->valuestring, volume);
+    }
+    const cJSON* url = cJSON_GetObjectItem(item, "url");
+    if (cJSON_IsString(url) && url->valuestring[0]) {
+        return app->player->enqueue(url->valuestring, volume);
+    }
+    const cJSON* text = cJSON_GetObjectItem(item, "text");
+    if (cJSON_IsString(text) && text->valuestring[0]) {
+        std::string voice;
+        const cJSON* jv = cJSON_GetObjectItem(item, "voice");
+        if (cJSON_IsString(jv)) voice = jv->valuestring;
+        return say(app, text->valuestring, voice, volume);
+    }
+    return false;
+}
+
 esp_err_t handlePlay(MqttClient*, const std::string&, const JsonWrapper& d, void* ctx) {
     auto* app = static_cast<App*>(ctx);
     int volume = -1;
     d.GetField("volume", volume);
+
+    const cJSON* queue = d.Raw() ? cJSON_GetObjectItem(d.Raw(), "queue") : nullptr;
+    if (cJSON_IsArray(queue)) {
+        int queued = 0;
+        const cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, queue) {
+            if (!queuePlayItem(app, item, volume)) {
+                ESP_LOGW(TAG, "play queue: item %d not queued", queued);
+                break;
+            }
+            ++queued;
+        }
+        if (queued == 0) ESP_LOGW(TAG, "play queue was empty or invalid");
+        return ESP_OK;
+    }
+
+    bool any = false;
     std::string bell;
     if (d.GetField("bell", bell) && !bell.empty()) {
         app->player->enqueue("bell:" + bell, volume);
-        return ESP_OK;
+        any = true;
     }
     std::string url;
-    if (d.GetField("url", url)) {
+    if (d.GetField("url", url) && !url.empty()) {
         app->player->enqueue(url, volume);
-    } else {
-        ESP_LOGW(TAG, "play command without url or bell");
+        any = true;
     }
+    std::string text;
+    if (d.GetField("text", text) && !text.empty()) {
+        std::string voice;
+        d.GetField("voice", voice);
+        say(app, text, voice, volume);
+        any = true;
+    }
+    if (!any) ESP_LOGW(TAG, "play command without bell, url or text");
     return ESP_OK;
 }
 

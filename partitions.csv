@@ -3,7 +3,7 @@
 # nvs, otadata and phy_init keep their offsets so Wi-Fi creds, hostname and app
 # settings survive this layout change. The two app slots are 1.75 MiB each
 # (the image is about 1.5 MiB, leaving ~240 KiB of headroom). The 384 KiB tail
-# is the `bells` partition: six 64 KiB slots for MP3 chimes, added and removed
+# is the `bells` partition: five 72 KiB slots for MP3 chimes, added and removed
 # over HTTP while the app keeps updating through OTA as before.
 # Name,     Type, SubType, Offset,   Size,    Flags
 nvs,        data, nvs,     0x9000,   0x6000,

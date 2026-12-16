@@ -12,14 +12,14 @@
 //
 // The partition is split into fixed slots so an upload can replace or delete a
 // chime without compacting the rest. Each slot keeps its metadata in the first
-// 4 KiB sector and the MP3 body after it; the body is capped at 60 KiB, which
-// is about 7.5 s at 64 kbps or 3.8 s at 128 kbps. A slot is considered empty
-// when its header is erased or its CRC does not match.
+// 4 KiB sector and the MP3 body after it; the body is capped at 68 KiB, which
+// covers an 8 s clip at 64 kbps. A slot is considered empty when its header is
+// erased or its CRC does not match.
 class BellStore {
 public:
     static constexpr uint32_t kMagic      = 0x4C4C4542;  // "BELL" little-endian
-    static constexpr int      kSlots      = 6;
-    static constexpr uint32_t kSlotSize   = 0x10000;      // 64 KiB
+    static constexpr int      kSlots      = 5;
+    static constexpr uint32_t kSlotSize   = 0x12000;      // 72 KiB
     static constexpr uint32_t kHeaderSize = 0x1000;       // metadata sector
     static constexpr uint32_t kDataOffset = kHeaderSize;
     static constexpr uint32_t kMaxAudio   = kSlotSize - kDataOffset;

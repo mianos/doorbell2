@@ -57,9 +57,9 @@ The flash layout is **dual-OTA plus chime storage**
 ([partitions.csv](partitions.csv)): `nvs` keeps its standard offset/size so
 Wi-Fi creds and settings survive, `otadata` sits at `0xf000`, two 1.75 MB app
 slots (`ota_0`/`ota_1`) hold the running and next image, and the remaining
-384 KiB is the `bells` data partition. That partition holds six 64 KiB slots,
-each with a 4 KiB header and up to 60 KiB of MP3 (about 7.5 s at 64 kbps or
-3.8 s at 128 kbps). Upgrading a device from the old 1.875 MB-slot layout needs
+384 KiB is the `bells` data partition. That partition holds five 72 KiB slots,
+each with a 4 KiB header and up to 68 KiB of MP3 (about 8.5 s at 64 kbps or
+4.3 s at 128 kbps). Upgrading a device from the old 1.875 MB-slot layout needs
 one wired flash of the partition table and app; after that firmware updates go
 over the air and leave the `bells` partition untouched. If you change
 `sdkconfig.defaults`, delete the generated `sdkconfig` (or `idf.py fullclean`)
@@ -90,7 +90,7 @@ alone, so a bench device with no Wi-Fi won't reboot-loop.
 |---|---|---|
 | `GET /healthz` | — | uptime, time, running `version`, `partition`, `heap_free`, `audio_underruns`, `audio_starved_ms`, `audio_dropped`, `audio_write_errors`, `bells` |
 | `GET /bells` | — | list stored chimes: slot count, slot bytes, name, size and CRC |
-| `POST /bell?name=<name>` | raw MP3, 1–60 KiB | store or replace a chime in flash |
+| `POST /bell?name=<name>` | raw MP3, 1–68 KiB | store or replace a chime in flash |
 | `GET /bell?name=<name>` | — | download a stored chime |
 | `DELETE /bell?name=<name>` | — | delete a stored chime |
 | `POST /firmware` | raw `.bin` | OTA: write inactive slot, set boot, reboot |
@@ -157,6 +157,10 @@ Commands in — `cmnd/<name>/<cmd>` (payload must be non-empty JSON):
 | Command | Payload | Effect |
 |---|---|---|
 | `play` | `{"url":"http://.../x.mp3","volume":80}` or `{"bell":"ding","volume":80}` | Queue a chime from HTTP or from the `bells` partition (volume 0–100 optional) |
+
+`play` also accepts a mixed queue: `{"queue":[{"bell":"clock"},{"url":"http://.../x.mp3"},{"text":"It's three o'clock"}]}`.
+Each item can override `volume`; `text` items use the configured TTS server. Top-level `bell` and `url`
+fields may also be combined, in that order, for a two-item local+network queue.
 | `say` | `{"text":"hello","voice":"af_heart","volume":80}` | Speak via the FastKoko TTS server (`tts_url`); voice/volume optional. Also `POST /say` |
 | `settings` | any subset of the settings keys below | Update + persist settings |
 | `restart` | `{"x":1}` | `esp_restart()` |
