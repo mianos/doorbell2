@@ -33,7 +33,7 @@ There is no ESP-IDF on the Mac. Every build runs on the `esp-builder` container
 there.
 
 ```sh
-export IDF_PATH=/home/esp/esp-idf-6.0      # release/6.0, v6.0.3
+export IDF_PATH=/home/esp/esp-idf      # release/6.1, v6.1.1
 . $IDF_PATH/export.sh >/dev/null 2>&1
 cd /home/esp/walocal/doorbell3
 idf.py set-target esp32c3

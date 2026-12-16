@@ -11,9 +11,8 @@ cd ~/walocal && ./esp.sh doorbell3 fullclean
 ```
 
 `esp.sh` copies the tree (tar over ssh — there is no rsync on the Mac), deletes
-the container's `dependencies.lock`, and builds with `/home/esp/esp-idf-6.0`
-(release/6.0, `v6.0.3`). `IDF_TREE=/home/esp/esp-idf` is 6.1 master if a test
-ever needs it.
+the container's `dependencies.lock`, and builds with `/home/esp/esp-idf`
+(release/6.1, `v6.1.1`).
 
 `dependencies.lock` is the trap. It is gitignored but sits in the working tree,
 so a hand-made copy carries it to the container, where it pins every mianesp
