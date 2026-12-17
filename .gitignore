@@ -10,3 +10,4 @@ tags
 # Per-machine editor/tooling config (absolute paths, serial ports)
 .vscode/
 .claude/
+.defaults.sha
